@@ -52,7 +52,7 @@ def test_found_is_not_automatically_a_verified_match(tmp_path):
 def test_cdna_only_franklin_hit_requires_transcript_review(tmp_path):
     v=sample();image=image_file(tmp_path/'capture.png')
     e={'database':'Franklin','status':'found','fingerprint':v.fingerprint('Other'),
-       'raw':{'query_basis':'gene_cdna','screenshots':[{'path':str(image)}],
+       'raw':{'query_basis':'gene_cdna','oncogenic_classification':'Uncertain','screenshots':[{'path':str(image)}],
               'assembly_verified':'GRCh37','matched_location':{'position':1}}}
     assert assess_evidence(v,e,Session(variants=[v])).label=='Review match'
 

@@ -44,6 +44,8 @@ def result(variant,path=None,source='Franklin',**changes):
           'captured_at':'2026-10-15T08:00:00+00:00','raw':{}}
     if path:item['raw']['screenshots']=[{'path':str(path),'label':'Classification evidence'}]
     item.update(changes)
+    if source=='Franklin' and item['status']=='found' and 'raw' not in changes:
+        item['raw']['oncogenic_classification']=item['clinical_significance']
     return item
 
 

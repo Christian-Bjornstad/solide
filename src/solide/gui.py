@@ -29,7 +29,7 @@ from .manual_variant_dialog import ManualVariantDialog
 from .manual_variants import add_manual_variant
 from .reporting import export_analysis, STATUS
 from .evidence import SOURCES, QueueControl, run_queue, evidence_is_current
-from .evidence import build_search_plan, assess_evidence, source_applies
+from .evidence import build_search_plan, assess_evidence, source_applies, evidence_summary_text, legacy_franklin_classification
 from .assessment import AssessmentDialog,save_assessment
 from .appearance import light_palette,text_pixels
 from .ui_settings import read_ui_settings
@@ -893,7 +893,9 @@ class MainWindow(QMainWindow):
             lines.insert(0,igv_message(v,self.variant_model.nearby[v.id]))
         for source,e in v.evidence.items():
             state=STATUS.get(e.get('status'),e.get('status','Unknown')) if evidence_is_current(v,e,self.session.tissue_for(v),self.session) else 'Outdated'
-            lines.append(f'\n{source}: {state}\n{e.get("summary", "")}')
+            if legacy_franklin_classification(e):
+                state=assess_evidence(v,e,self.session).label
+            lines.append(f'\n{source}: {state}\n{evidence_summary_text(e)}')
         self.detail.setPlainText('\n'.join(lines))
         self.raw_detail.setPlainText(json.dumps({'source':v.source_file,'row':v.source_row,'assembly':v.assembly,
             'review_needed':review_reasons(v),'raw_data':v.raw,'evidence':v.evidence},ensure_ascii=False,indent=2,default=str))
@@ -1006,7 +1008,7 @@ class MainWindow(QMainWindow):
                 if mode=='Pending' and state!='Pending':continue
                 variant=f'{v.gene} {v.corrected_hgvs or v.coding or v.protein}'.strip()
                 row=[QStandardItem(str(x)) for x in [v.patient,variant,source,state,
-                    oslo_text(e.get('captured_at','')),e.get('summary','') or assessment.reason]]
+                    oslo_text(e.get('captured_at','')),evidence_summary_text(e) or assessment.reason]]
                 for item in row:item.setToolTip(assessment.reason)
                 row[0].setData(e.get('url',''),Qt.ItemDataRole.UserRole)
                 row[0].setData((v.id,source),Qt.ItemDataRole.UserRole+1)
@@ -1301,7 +1303,7 @@ class MainWindow(QMainWindow):
             assessment=assess_evidence(v,e,self.session)
             detail=''
             if assessment.retryable or e.get('status') in {'needs_review','error','network_error'}:
-                detail=' | '+str(e.get('summary') or assessment.reason).replace('\n',' ')[:800]
+                detail=' | '+str(evidence_summary_text(e) or assessment.reason).replace('\n',' ')[:800]
                 failure=e.get('raw',{}).get('failure') or v.raw.get('_annotation_resolution',{}).get('failure')
                 if failure:detail+=' | '+str(failure.get('type',''))
             self.record_activity(f'{source} · {v.gene}: {assessment.label}'+detail)

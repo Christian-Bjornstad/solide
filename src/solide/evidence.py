@@ -34,6 +34,16 @@ FAILED = {'error','timeout','identity_mismatch','partial_capture','login_require
           'authentication_failed','verification_required','network_error','capture_failed','ambiguous_result',
           'unauthorized','rate_limited','quota_exhausted','token_required','invalid_query','unsupported_query',
           'layout_changed','ambiguous','transient','submission_unknown','deferred'}
+FRANKLIN_RECHECK = 'Kjør Franklin-søket på nytt for onkogen klassifikasjon.'
+
+
+def legacy_franklin_classification(evidence):
+    return (evidence.get('database')=='Franklin' and evidence.get('status') in {'found','partial_capture'}
+            and not evidence.get('raw',{}).get('oncogenic_classification'))
+
+
+def evidence_summary_text(evidence):
+    return FRANKLIN_RECHECK if legacy_franklin_classification(evidence) else evidence.get('summary','')
 
 
 def source_applies(variant, source):
@@ -86,6 +96,8 @@ def assess_evidence(v, evidence, session):
     identity=raw.get('identity_verification',{})
     if status=='identity_mismatch' or identity.get('accepted') is False or raw.get('failure_kind')=='identity_mismatch':
         return EvidenceAssessment('Identity mismatch','Returned identity does not match the request.',True)
+    if legacy_franklin_classification(evidence):
+        return EvidenceAssessment('Recheck required',FRANKLIN_RECHECK,True)
     if status in FAILED:
         return EvidenceAssessment({'partial_capture':'Partial capture','login_required':'Sign-in required',
             'timeout':'Timeout','ambiguous_result':'Ambiguous match','unauthorized':'Access required',

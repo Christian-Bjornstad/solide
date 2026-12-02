@@ -164,8 +164,8 @@ def test_minimal_query_satisfies_strict_returned_identity_without_accepting_othe
         locus='chr7:55259514',ref='CT',alt='CG',assembly='GRCh37')
     record=query_record(v,'Franklin')
     url='https://franklin.genoox.com/clinical-db/variant/example'
-    matching=parse_franklin_page('EGFR\nchr7-55259515 T>G\nSuggested classification\nPathogenic',record,url)
-    mismatch=parse_franklin_page('EGFR\nchr7-55259515 T>A\nSuggested classification\nPathogenic',record,url)
+    matching=parse_franklin_page('EGFR\nchr7-55259515 T>G\nOncogenic Classification\nOncogenic',record,url)
+    mismatch=parse_franklin_page('EGFR\nchr7-55259515 T>A\nOncogenic Classification\nOncogenic',record,url)
     assert matching.status=='found'
     assert matching.raw['identity_verification']['requested']==matching.raw['identity_verification']['returned']
     assert mismatch.status=='identity_mismatch' and not mismatch.clinical_significance

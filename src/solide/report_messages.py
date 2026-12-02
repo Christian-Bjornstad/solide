@@ -1,5 +1,8 @@
 """Short Norwegian operational results, separate from unchanged source assertions."""
 
+from .evidence import FRANKLIN_RECHECK,legacy_franklin_classification
+
+
 STATUS_MESSAGES = {
     'login_required': 'Innlogging kreves',
     'authentication_failed': 'Innlogging mislyktes',
@@ -52,7 +55,11 @@ def result_issue(item,assessment):
         return 'Variantidentitet ikke bekreftet – treff utelatt'
     if assessment=='Identity mismatch':return STATUS_MESSAGES['identity_mismatch']
     if assessment=='Missing capture':return 'Bilde mangler'
-    if assessment=='Recheck required':return 'Nytt søk kreves – variantgrunnlaget må avklares'
+    if assessment=='Recheck required':
+        if legacy_franklin_classification(item):return FRANKLIN_RECHECK
+        return 'Nytt søk kreves – variantgrunnlaget må avklares'
+    if raw.get('failure_stage')=='oncogenic_classification':
+        return 'Onkogen klassifikasjon kunne ikke leses – prøv igjen'
     if status in {'error','transient'} and raw.get('failure_stage') in {'result_rendering','canonical_link_resolution'}:
         return 'Resultatsiden ble ikke ferdig – prøv igjen'
     if status=='needs_review':

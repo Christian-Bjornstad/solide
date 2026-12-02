@@ -13,7 +13,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font,Alignment,PatternFill
 from .models import Session
 from .quality import qc_flags,review_reasons
-from .evidence import evidence_is_current,assess_evidence,valid_capture
+from .evidence import evidence_is_current,assess_evidence,valid_capture,evidence_summary_text,legacy_franklin_classification
 from .report_layout import safe_text,add_row,original_row,style_table,title,status_cell,internal_link,put_image,mtbp_content_top,GREEN,INK,PALE
 from .report_layout import (VPM_COLORS,vpm_base_sheet,vpm_border,vpm_title,vpm_section,
                             vpm_header,vpm_info_row,vpm_put_image)
@@ -38,6 +38,8 @@ SOURCE_ORDER=('Mutalyzer','SpliceAI','BRCA Exchange','OncoKB','COSMIC','ClinVar'
 
 def source_classification(evidence):
     raw=evidence.get('raw',{})
+    if evidence.get('database')=='Franklin':
+        return raw.get('oncogenic_classification') or ''
     if evidence.get('database')=='ClinVar' and raw.get('classifications'):
         values=[(label,raw['classifications'][key]) for key,label in
             [('germline','Arvelig'),('somatic_clinical_impact','Somatisk'),('oncogenicity','Onkogenisitet')]
@@ -285,12 +287,13 @@ def export_patient(session:Session,patient:str,directory:Path)->Path:
             status_cell(detail.cell(cursor-1,2),assessment.label)
             for label,value in [('Source result',STATUS.get(e.get('status'),e.get('status','Unknown'))),
                 ('Source classification',source_classification(e)),('Accession',e.get('accession','')),
-                ('Captured at (Oslo)',captured_time(e.get('captured_at',''))),('Source URL',e.get('url','')),('Summary',e.get('summary',''))]:
+                ('Captured at (Oslo)',captured_time(e.get('captured_at',''))),('Source URL',e.get('url','')),('Summary',evidence_summary_text(e))]:
                 if value not in (None,''):cursor=evidence_field(detail,cursor,label,value)
             data=e.get('raw',{});images=data.get('screenshots',[]) or ([{'path':data['screenshot'],'label':source}] if data.get('screenshot') else [])
             for label,value in service_fields(source,data):cursor=evidence_field(detail,cursor,label,value)
             if not current:
                 cursor=evidence_field(detail,cursor,'Freshness','Outdated evidence: rerun before reporting.');cursor+=2;continue
+            if legacy_franklin_classification(e):cursor+=2;continue
             for info in images:
                 image_path=info.get('path','')
                 if valid_capture(image_path):cursor=put_image(detail,image_path,cursor,info.get('label',source))
@@ -320,7 +323,7 @@ def export_patient(session:Session,patient:str,directory:Path)->Path:
             assessment=assess_evidence(v,e,session)
             add_row(searches,[v.gene,v.corrected_hgvs or v.coding or v.protein,source,STATUS.get(e.get('status'),e.get('status','Unknown')),
                 assessment.label,source_classification(e),e.get('accession',''),captured_time(e.get('captured_at','')),
-                e.get('tissue',''),e.get('url',''),e.get('summary',''),'Open evidence',v.id,
+                e.get('tissue',''),e.get('url',''),evidence_summary_text(e),'Open evidence',v.id,
                 json.dumps(e.get('raw',{}),ensure_ascii=False,default=str)])
             row=searches.max_row;searches.cell(row,8).number_format=EXCEL_DATETIME_FORMAT
             url=e.get('url','')
@@ -738,7 +741,7 @@ def _evidence_attachment(analysis,variants,scoped,directory):
             row=evidence_field(sheet,row,'Match assessment',assessment.label);status_cell(sheet.cell(row-1,2),assessment.label)
             for label,value in [('Source assertion',source_classification(item)),('Captured (Oslo)',captured_time(item.get('captured_at',''))),
                                 ('Accession',item.get('accession','')),('Source URL',_public_source_url(source,item.get('url',''))),
-                                ('Summary',_exported_response(source,item.get('summary','')))]:
+                                ('Summary',_exported_response(source,evidence_summary_text(item)))]:
                 if value not in (None,''):row=evidence_field(sheet,row,label,value)
             for label,value in _attachment_service_fields(source,item.get('raw',{})):row=evidence_field(sheet,row,label,value)
             if not current or not _capture_export_allowed(variant,item,scoped):

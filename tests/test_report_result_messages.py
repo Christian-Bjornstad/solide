@@ -44,6 +44,41 @@ def test_clinvar_cell_keeps_all_aggregate_classification_types(tmp_path):
         assert heading.alignment.wrap_text and book['TERT'].row_dimensions[heading.row].height>=48
 
 
+def test_franklin_export_uses_oncogenic_classification_and_flags_old_hits(tmp_path):
+    from dataclasses import asdict
+    from solide.evidence import build_search_plan, query_record
+    from solide._vendor.archer.services.browser_review import parse_franklin_page
+
+    session, (variant,) = make_session(Variant(gene='PIK3CA', coding='c.100A>T',
+        locus='chr3:100', ref='A', alt='T', assembly='GRCh37', selected=True))
+    image = capture(tmp_path)
+    legacy = result(variant, image, clinical_significance='Likely Pathogenic',
+        summary='classification=Likely Pathogenic;')
+    legacy['raw']['classification'] = legacy['raw'].pop('oncogenic_classification')
+    variant.evidence['Franklin'] = legacy
+
+    for mode in ('pending', 'failed'):
+        assert build_search_plan(session, ['Franklin'], mode=mode) == {(variant.id, 'Franklin')}
+    with load_workbook(export_analysis(session, 'analysis-a', tmp_path).report) as book:
+        assert book['Oversikt']['M8'].value == 'Kjør Franklin-søket på nytt for onkogen klassifikasjon.'
+        assert book['Kilder']['E6'].value in (None, '')
+        assert not book['PIK3CA']._images
+
+    body = ('PIK3CA\nchr3-100 A>T\nACMG Classification\nLikely Pathogenic\n'
+            'Oncogenic Classification\nUncertain\nSuggested classification\n1 | Uncertain')
+    url = 'https://franklin.genoox.com/clinical-db/variant/snpTumor/example'
+    evidence = asdict(parse_franklin_page(body, query_record(variant, 'Franklin'), url))
+    evidence['raw']['screenshots'] = [{'path': str(image)}]
+    evidence['fingerprint'] = variant.fingerprint('Other')
+    variant.evidence['Franklin'] = evidence
+
+    assert not build_search_plan(session, ['Franklin'])
+    with load_workbook(export_analysis(session, 'analysis-a', tmp_path).report) as book:
+        assert book['Oversikt']['M8'].value == 'Uncertain'
+        assert book['Kilder']['E6'].value == 'Uncertain'
+        assert len(book['PIK3CA']._images) == 1
+
+
 def test_verified_api_classification_is_retained_when_only_image_is_missing():
     session,rows=make_session(Variant(gene='TERT',selected=True));v=rows[0]
     item=result(v,source='ClinVar',clinical_significance='Conflicting classifications of pathogenicity',

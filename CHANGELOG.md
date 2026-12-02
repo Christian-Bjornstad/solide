@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Use Franklin's Oncogenic Classification in search results and Excel reports.
+  Rerun saved Franklin hits to replace their previous ACMG classification.
 - Replace the S icon with a magnifying glass over a cell cluster on moss green,
   with regenerated PNG and multiresolution Windows ICO assets.
 

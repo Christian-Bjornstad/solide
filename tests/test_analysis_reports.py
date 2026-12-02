@@ -34,7 +34,8 @@ def evidence(variant,path,source='Franklin',status='found'):
     return {'database':source,'status':status,'fingerprint':variant.fingerprint('Other'),
             'clinical_significance':'Database assertion','captured_at':'2026-10-14T10:00:00+00:00',
             'url':'https://mtbp.org/patients/123/report/456/' if source=='MTBP' else 'https://example.org/record',
-            'raw':{'screenshots':[{'path':str(path),'label':'Classification overview'}]}}
+            'raw':{'screenshots':[{'path':str(path),'label':'Classification overview'}],
+                   **({'oncogenic_classification':'Database assertion'} if source=='Franklin' and status=='found' else {})}}
 
 
 def test_compact_analysis_report_and_complete_literal_sources(tmp_path):

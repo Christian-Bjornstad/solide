@@ -54,7 +54,7 @@ def test_franklin_old_transcript_version_without_genomic_proof_is_rejected():
 
 def test_franklin_exact_versioned_transcript_matches_without_genomic_fields():
     requested = replace(variant(), genomic_location="", ref_allele="", alt_allele="")
-    body = "TP53\nNM_000546.6:c.524G>A\nSuggested classification\nPathogenic"
+    body = "TP53\nNM_000546.6:c.524G>A\nOncogenic Classification\nOncogenic"
 
     result = parse_franklin_page(body, requested, "https://franklin.genoox.com/clinical-db/variant/example")
 
@@ -72,7 +72,7 @@ def test_franklin_gene_cdna_only_match_is_not_called_exact_transcript():
 
 
 def test_franklin_matching_genomic_alleles_can_verify_across_transcript_versions():
-    body = "TP53\nNM_000546.3:c.524G>A\nchr17-7578406 G>A\nSuggested classification\nPathogenic"
+    body = "TP53\nNM_000546.3:c.524G>A\nchr17-7578406 G>A\nOncogenic Classification\nOncogenic"
 
     result = parse_franklin_page(body, variant(), "https://franklin.genoox.com/clinical-db/variant/example")
 
@@ -84,9 +84,25 @@ def test_franklin_matching_genomic_alleles_can_verify_across_transcript_versions
 
 def test_franklin_unversioned_accession_is_not_called_exact_transcript():
     requested = replace(variant(), hgvsc="NM_000546:c.524G>A", genomic_location="", ref_allele="", alt_allele="")
-    body = "TP53\nNM_000546:c.524G>A\nSuggested classification\nPathogenic"
+    body = "TP53\nNM_000546:c.524G>A\nOncogenic Classification\nOncogenic"
 
     result = parse_franklin_page(body, requested, "https://franklin.genoox.com/clinical-db/variant/example")
 
     assert result.status == "found"
     assert result.raw["identity_verification"]["basis"] != "exact_transcript"
+
+
+@pytest.mark.parametrize("classification_text", [
+    "ACMG Classification\nLikely Pathogenic\nSuggested classification\nLikely Pathogenic",
+    "Oncogenic Classification\nSuggested classification\n1 | Uncertain",
+    "Oncogenic Classification\nUncertain\nOncogenic Classification\nLikely Oncogenic",
+])
+def test_franklin_requires_an_unambiguous_oncogenic_label(classification_text):
+    body = f"TP53\nchr17-7578406 G>A\n{classification_text}"
+    result = parse_franklin_page(
+        body, variant(), "https://franklin.genoox.com/clinical-db/variant/snpTumor/example"
+    )
+
+    assert result.status == "error"
+    assert not result.clinical_significance
+    assert result.raw["failure_stage"] == "oncogenic_classification"

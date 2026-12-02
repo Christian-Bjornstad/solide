@@ -70,6 +70,7 @@ LOGIN_URLS = {
 }
 
 FRANKLIN_HOME_URL = "https://franklin.genoox.com/clinical-db/home"
+FRANKLIN_ONCOGENIC_HEADING = "Oncogenic Classification"
 PROVIDER_SWITCH_DELAY_MS = 3_000
 # COSMIC uses its own short buffer between variant lookups: queries resolve
 # fast and the site has no per-query throttle at this cadence.
@@ -1620,7 +1621,7 @@ class BrowserReviewService:
 
     @staticmethod
     def _franklin_result_ready(page: Any, body_text: str) -> bool:
-        if "Suggested classification" in body_text:
+        if "Suggested classification" in body_text or FRANKLIN_ONCOGENIC_HEADING in body_text:
             return True
         return (
             "/clinical-db/variant/snpTumor/" in page.url
@@ -2930,8 +2931,7 @@ class BrowserReviewService:
                 page, variant, artifact_directory
             )
             screenshot_path = Path(screenshots[0]["path"])
-            # Parse the ACMG view after both Computed Classification subtabs have
-            # been captured and the ACMG subtab has been restored.
+            # The oncogenic subtab is active when the captures are complete.
             body_text = page.locator("body").inner_text(
                 timeout=self.navigation_timeout_ms
             )
@@ -3035,21 +3035,14 @@ class BrowserReviewService:
         page.wait_for_timeout(500)
         self._close_franklin_side_panel(page)
         self._activate_franklin_classification_subtab(page, "ACMG Classification")
-        screenshots = self._capture_franklin_classification(
+        acmg_screenshots = self._capture_franklin_classification(
             page, variant, artifact_directory
         )
-        self._activate_franklin_classification_subtab(
-            page, "Oncogenic Classification"
+        self._activate_franklin_classification_subtab(page, FRANKLIN_ONCOGENIC_HEADING)
+        oncogenic_screenshots = self._capture_franklin_oncogenic_classification(
+            page, variant, artifact_directory
         )
-        screenshots.extend(
-            self._capture_franklin_oncogenic_classification(
-                page, variant, artifact_directory
-            )
-        )
-        # Keep ACMG visible so the existing parser reads the germline-style
-        # suggested classification rather than the oncogenic label.
-        self._activate_franklin_classification_subtab(page, "ACMG Classification")
-        return screenshots
+        return oncogenic_screenshots + acmg_screenshots
 
     def _close_franklin_side_panel(self, page: Any) -> None:
         try:
@@ -4646,21 +4639,35 @@ def parse_franklin_page(
             url=url,
             raw={"identity_verification": verification_raw},
         )
-    classification = _after_heading(body_text, "Suggested classification")
-    if not classification:
+    # Read the label paired with the oncogenic heading. Both subtabs use
+    # "Suggested classification" for their computed results.
+    classifications = re.findall(
+        rf"^[^\S\r\n]*{FRANKLIN_ONCOGENIC_HEADING}\s+"
+        r"((?:Likely )?(?:Oncogenic|Benign)|Uncertain(?: Significance)?|"
+        r"Variant of Uncertain Significance|VUS)[^\S\r\n]*\r?$",
+        body_text,
+        flags=re.IGNORECASE | re.MULTILINE,
+    )
+    if len({value.casefold() for value in classifications}) != 1:
         return DatabaseEvidence(
-            "Franklin", "not_found", f"No Franklin web result for {query}.",
+            "Franklin", "error", f"Franklin oncogenic classification could not be read for {query}.",
             accession=query, url=url,
+            raw={
+                "identity_verification": verification_raw,
+                "failure_stage": "oncogenic_classification",
+                "failure_kind": ProviderFailureKind.TRANSIENT.value,
+            },
         )
+    classification = classifications[0]
     return DatabaseEvidence(
         database="Franklin",
         status="found",
-        summary=f"classification={classification};",
+        summary=f"Oncogenic classification: {classification}",
         accession=query,
         clinical_significance=classification,
         url=url,
         raw={
-            "classification": classification,
+            "oncogenic_classification": classification,
             "identity_verification": verification_raw,
         },
     )

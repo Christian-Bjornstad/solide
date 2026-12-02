@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image
@@ -409,6 +410,50 @@ def test_franklin_subtab_switch_uses_fixed_render_buffer_for_narrow_valid_panel(
     )
 
     assert page.waits == [1_000]
+
+
+def test_franklin_reads_the_oncogenic_subtab_after_capturing_both(tmp_path, monkeypatch):
+    service = BrowserReviewService(profile_root=tmp_path)
+    variant = synthetic_variant()
+    url = "https://franklin.genoox.com/clinical-db/variant/snpTumor/chr17-7578406-G-A"
+    acmg = "ACMG Classification"
+    oncogenic = "Oncogenic Classification"
+    active_tabs = []
+    texts = {
+        acmg: "ACMG Classification\nLikely Pathogenic\nSuggested classification\nLikely Pathogenic",
+        oncogenic: "Oncogenic Classification\nUncertain\nSuggested classification\n1 | Uncertain",
+    }
+
+    def capture(expected_tab, filename):
+        assert active_tabs[-1] == expected_tab
+        return [{"label": expected_tab, "path": str(tmp_path / filename), "url": url}]
+
+    page = SimpleNamespace(
+        url=url,
+        get_by_role=lambda *a, **kw: SimpleNamespace(count=lambda: 1, click=lambda: None),
+        get_by_text=lambda *a, **kw: SimpleNamespace(
+            first=SimpleNamespace(wait_for=lambda **kw: None)
+        ),
+        locator=lambda _: SimpleNamespace(
+            inner_text=lambda **kw: f"TP53\nchr17-7578406 G>A\n{texts[active_tabs[-1]]}"
+        ),
+        wait_for_timeout=lambda _: None,
+    )
+    monkeypatch.setattr(browser_review, "dismiss_known_overlays", lambda _: None)
+    monkeypatch.setattr(service, "_close_franklin_side_panel", lambda _: None)
+    monkeypatch.setattr(service, "_activate_franklin_classification_subtab",
+                        lambda _, tab: active_tabs.append(tab))
+    monkeypatch.setattr(service, "_capture_franklin_classification",
+                        lambda *args: capture(acmg, "acmg.png"))
+    monkeypatch.setattr(service, "_capture_franklin_oncogenic_classification",
+                        lambda *args: capture(oncogenic, "oncogenic.png"))
+
+    evidence = service._capture_result("Franklin", variant, page, tmp_path)
+
+    assert active_tabs == [acmg, oncogenic]
+    assert evidence.status == "found"
+    assert evidence.clinical_significance == "Uncertain"
+    assert [image["label"] for image in evidence.raw["screenshots"]] == [oncogenic, acmg]
 
 
 def test_franklin_overview_uses_only_active_panel_layout(

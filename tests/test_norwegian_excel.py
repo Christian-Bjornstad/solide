@@ -12,6 +12,7 @@ def test_app_text_is_norwegian_but_source_assertions_and_raw_headers_are_unchang
                                ('SpliceAI','not_applicable','Outside the ±100 bp intronic rule.')]:
         v.evidence[source]={'database':source,'status':status,'clinical_significance':text,
                             'fingerprint':v.fingerprint('Other'),'summary':text}
+    v.evidence['Franklin']['raw']={'oncogenic_classification':'Likely Benign'}
     # No screenshot: preserve the source text in hidden evidence without pretending it is a completed result.
     with closing(load_workbook(export_analysis(Session(analyses=[a],variants=[v]),'a',tmp_path).report)) as book:
         assert book.sheetnames==['Oversikt','EGFR','Kilder','Rådata']
