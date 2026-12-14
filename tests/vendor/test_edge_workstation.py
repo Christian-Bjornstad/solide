@@ -85,6 +85,7 @@ def test_diagnostics_reports_only_proxy_names_and_does_not_start_browser(monkeyp
     from solide._vendor.archer.services import edge_diagnostics
 
     monkeypatch.setattr(edge_diagnostics, "_read_edge_policy_values", lambda: [("RemoteDebuggingAllowed", 1, "HKLM")])
+    monkeypatch.setattr(edge_cdp, "find_edge_executable", lambda: Path("msedge.exe"))
     monkeypatch.setenv("HTTPS_PROXY", "http://secret-user:secret-password@proxy.example:8080")
     monkeypatch.setattr(edge_cdp.subprocess, "Popen", lambda *args, **kwargs: pytest.fail("Read-only diagnostics must not launch"))
 

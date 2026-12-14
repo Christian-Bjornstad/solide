@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.8.12rc1 — 14 December 2026
+
+- Retry COSMIC by gene and cDNA after clean identifier misses. Retain cDNA
+  for transcript-free records with genomic context. Review these matches manually.
+- Toggle individual variants anywhere in the selection cell.
+- Explain Review match in Searches and mark provisional matches in the
+  Norwegian Excel overview and variant headings.
 
 - Use Franklin's Oncogenic Classification in search results and Excel reports.
   Rerun saved Franklin hits to replace their previous ACMG classification.

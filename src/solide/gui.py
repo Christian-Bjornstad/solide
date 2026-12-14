@@ -23,7 +23,7 @@ from .importing import load_file
 from .quality import qc_flags, review_reasons
 from .proximity import nearby_variants,igv_message,IGV_DISTANCE_BP
 from .session import load_session, atomic_write
-from .table_model import VariantTableModel, VariantProxy, SpreadsheetView
+from .table_model import VariantTableModel, VariantProxy, SpreadsheetView, SelectionDelegate
 from .selection_header import SelectionHeader
 from .manual_variant_dialog import ManualVariantDialog
 from .manual_variants import add_manual_variant
@@ -404,6 +404,7 @@ class MainWindow(QMainWindow):
         self.proxy=VariantProxy();self.proxy.setSourceModel(self.variant_model)
         self.search.textChanged.connect(self.apply_filter);self.patient_filter.currentTextChanged.connect(self.apply_filter)
         self.variant_table=table(self.proxy,SpreadsheetView)
+        self.variant_table.setItemDelegateForColumn(0, SelectionDelegate(self.variant_table))
         self.selection_header=SelectionHeader(self.variant_table)
         self.variant_table.setHorizontalHeader(self.selection_header)
         self.selection_header.checkbox.clicked.connect(self.select_visible)
@@ -507,6 +508,10 @@ class MainWindow(QMainWindow):
         layout.addLayout(row)
         self.progress=QProgressBar();self.progress.setRange(0,1);self.progress.setValue(0);self.progress.setTextVisible(False);layout.addWidget(self.progress)
         self.result_counts=QLabel();layout.addWidget(self.result_counts)
+        explanation=QLabel('Review match: Confirm variant identity in the source. Hover over a result for the reason. '
+                           'In Excel: Treff må kontrolleres.')
+        explanation.setWordWrap(True)
+        layout.addWidget(explanation)
         layout.addWidget(self.selection_summary);self.selection_summary.show()
         self.result_filter=QComboBox();self.result_filter.addItems(['All results','Needs attention','Matches','Pending'])
         self.result_filter.currentIndexChanged.connect(self.refresh_evidence)

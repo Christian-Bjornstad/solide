@@ -214,7 +214,10 @@ def query_record(v: Variant, source: str = '') -> VariantRecord:
     try:
         hgvsc = hgvs_query(v)
     except ValueError:
-        if source=='Franklin' and re.fullmatch(r'c\.\S+',v.coding):
+        # COSMIC can search gene + cDNA without a transcript. The returned
+        # GRCh37 span must still match, and the result requires manual review.
+        cosmic_with_locus = (source=='COSMIC' and not v.transcript and v.locus and v.ref and v.alt)
+        if (source=='Franklin' or cosmic_with_locus) and re.fullmatch(r'c\.\S+',v.coding):
             hgvsc=v.coding
         protein_only=(source in {'MTBP','OncoKB','Franklin'} and
                       bool(re.fullmatch(r'p\.[A-Za-z0-9_*?()=]+',v.protein)))

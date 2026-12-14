@@ -835,6 +835,13 @@ class BrowserReviewService:
                     "query_attempts": list(attempts),
                     "query_attempt_results": list(attempt_results)},
             )
+        # Only clean ID misses reach here. Never override an identity conflict.
+        query = gene_cdna_query(variant)
+        if last_result is not None and query:
+            result = self._lookup_cosmic_syntax(page, replace(variant, cosmic_id=""), artifact_directory)
+            result.raw["query_attempts"] = attempts + [query]
+            result.raw["query_attempt_results"] = attempt_results + [{"query": query, "status": result.status}]
+            return result
         if last_result is not None:
             return last_result
         return DatabaseEvidence(

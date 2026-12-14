@@ -840,11 +840,21 @@ def export_analysis_compact(session:Session,analysis_id:str,directory:Path,inclu
     return ReportBundle(report_path,attachment_path)
 
 
-def _vpm_compact(variant,source,scoped):
-    """Show source content; operational matching states remain in the app."""
+def _vpm_labels(variant,source,scoped):
+    """Keep source columns literal and flag provisional matches in visible summaries."""
     item=variant.evidence.get(source)
-    if not item:return ''
+    if not item:return '', ''
     assessment=assess_evidence(variant,item,scoped).label
+    label=_vpm_result_label(variant,source,scoped,item,assessment)
+    summary=report_text(assessment)+' – '+label if assessment=='Review match' else label
+    return label,summary
+
+
+def _vpm_compact(variant,source,scoped):
+    return _vpm_labels(variant,source,scoped)[0]
+
+
+def _vpm_result_label(variant,source,scoped,item,assessment):
     if assessment=='Not applicable':
         if source=='SpliceAI':return 'Ikke kjørt'
         if source=='COSMIC' and 'COSMIC-ID' in item.get('summary',''):return 'COSMIC-ID mangler'
@@ -966,10 +976,10 @@ def _vpm_overview(workbook,analysis,selected,scoped,names,generated):
         vpm_header(sheet.cell(7,column),label)
     widths=[14,31,25,52,32,*([22]*len(SOURCE_ORDER))]
     for row,variant in enumerate(selected,8):
-        labels=[_vpm_compact(variant,source,scoped) for source in SOURCE_ORDER]
+        labels,summaries=zip(*(_vpm_labels(variant,source,scoped) for source in SOURCE_ORDER))
         coding,protein,_=_vpm_identity(variant)
         values=[variant.gene,coding,protein,
-                '\n'.join(f'{source}: {label}' for source,label in zip(SOURCE_ORDER,labels) if label),
+                '\n'.join(f'{source}: {label}' for source,label in zip(SOURCE_ORDER,summaries) if label),
                 report_variant_text(variant,scoped),*labels]
         for column,value in enumerate(values,1):
             cell=sheet.cell(row,column,safe_text(value));cell.border=vpm_border()
@@ -1017,7 +1027,7 @@ def _vpm_variant_sheet(workbook,name,variant,scoped,include_evidence,full_report
         item=variant.evidence.get(source,{})
         if not _vpm_source_visible(variant,source,scoped):continue
         row=vpm_section(sheet,row,source,source=source)
-        label=_vpm_compact(variant,source,scoped)
+        _,label=_vpm_labels(variant,source,scoped)
         if label:
             heading=sheet.cell(row-1,1,source+' – '+label)
             heading.alignment=Alignment(vertical='center',wrap_text=True)

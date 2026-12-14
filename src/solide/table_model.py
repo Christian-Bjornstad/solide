@@ -1,9 +1,9 @@
-from PyQt6.QtCore import QAbstractTableModel, QModelIndex, Qt, pyqtSignal, QSortFilterProxyModel
+from PyQt6.QtCore import QEvent, QAbstractTableModel, QModelIndex, Qt, pyqtSignal, QSortFilterProxyModel
 import csv
 import io
 from PyQt6.QtGui import QColor
 from PyQt6.QtGui import QKeySequence
-from PyQt6.QtWidgets import QApplication, QTableView
+from PyQt6.QtWidgets import QApplication, QTableView, QStyledItemDelegate
 from .quality import review_reasons, qc_flags, kind_key,overlapping_genes
 from .nomenclature import display_identity
 from .annotations import annotation_group,annotation_resolution_current,needs_annotation_resolution
@@ -12,6 +12,26 @@ from .proximity import nearby_variants,igv_message,IGV_DISTANCE_BP
 COLUMNS=[('Valgt','selected'),('Patient / sample','patient'),('Gene','gene'),('Transcript','transcript'),
          ('Coding','coding'),('Protein','protein'),('AF (%)','af_percent'),('Coverage','coverage'),
          ('Type','kind'),('Call','call'),('Locus','locus'),('Review needed','review'),('Comment','comment')]
+
+
+class SelectionDelegate(QStyledItemDelegate):
+    """Use the full selection cell while retaining Qt keyboard handling."""
+
+    def editorEvent(self, event, model, option, index):
+        if event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease,
+                            QEvent.Type.MouseButtonDblClick):
+            if event.button() != Qt.MouseButton.LeftButton or not option.rect.contains(event.pos()):
+                return False
+            if not (index.flags() & Qt.ItemFlag.ItemIsEnabled and
+                    index.flags() & Qt.ItemFlag.ItemIsUserCheckable):
+                return False
+            if event.type() != QEvent.Type.MouseButtonRelease:
+                return True
+            role = Qt.ItemDataRole.CheckStateRole
+            checked = index.data(role) in (Qt.CheckState.Checked, Qt.CheckState.Checked.value)
+            value = Qt.CheckState.Unchecked if checked else Qt.CheckState.Checked
+            return model.setData(index, value.value, role)
+        return super().editorEvent(event, model, option, index)
 
 
 class SpreadsheetView(QTableView):

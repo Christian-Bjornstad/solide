@@ -692,6 +692,7 @@ def test_cosmic_cache_requires_the_same_requested_variant(tmp_path, monkeypatch)
         return DatabaseEvidence("COSMIC", "found" if requested.alt_allele == "A" else "not_found")
 
     monkeypatch.setattr(service, "_lookup_cosmic_with_retry", lookup)
+    monkeypatch.setattr(service, "_lookup_cosmic_syntax", lambda *_: DatabaseEvidence("COSMIC", "not_found"))
     assert service._lookup_cosmic_variant(None, first, tmp_path, progress=None).status == "found"
     assert service._lookup_cosmic_variant(None, second, tmp_path, progress=None).status == "not_found"
     assert calls == ["A", "T"]

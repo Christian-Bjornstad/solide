@@ -55,3 +55,24 @@ def test_multiple_exact_syntax_rows_remain_ambiguous_without_visiting_a_candidat
     result=service._lookup_cosmic_syntax(page,record(),tmp_path)
     assert result.status=='ambiguous_result' and len(visits)==1
     assert not result.raw.get('screenshots')
+
+
+def test_cosmic_id_miss_retries_cdna_but_conflict_stops(tmp_path,monkeypatch):
+    from solide._vendor.archer.core.models import DatabaseEvidence
+    from solide._vendor.archer.services.browser_review import BrowserReviewService
+    service=BrowserReviewService(profile_root=tmp_path)
+    v=replace(record(),symbol='TP53',hgvsc='c.606del',cosmic_id='COSM123')
+    visits=[]
+    def syntax(page,variant,directory):
+        visits.append(service.query_url('COSMIC',variant))
+        return DatabaseEvidence('COSMIC','found',raw={'query_basis':'gene_cdna'})
+    monkeypatch.setattr(service,'_lookup_cosmic_syntax',syntax)
+    for status in ('not_found','identity_mismatch'):
+        monkeypatch.setattr(service,'_lookup_cosmic_with_retry',lambda *args,**kw:DatabaseEvidence('COSMIC',status))
+        result=service._lookup_cosmic_variant(None,v,tmp_path,progress=None)
+        if status=='not_found':
+            assert result.raw['query_attempts']==['COSM123','TP53:c.606del']
+            assert result.raw['query_basis']=='gene_cdna'
+        else:
+            assert result.status=='manual_review'
+    assert visits==['https://cancer.sanger.ac.uk/cosmic/search?q=TP53%3Ac.606del']

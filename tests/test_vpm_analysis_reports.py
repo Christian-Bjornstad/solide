@@ -246,3 +246,14 @@ def test_exports_version_without_overwriting_and_atomic_failure_has_no_partial_f
         export_analysis(session,'analysis-a',tmp_path)
     assert set(tmp_path.glob('*.xlsx'))=={first,second}
     assert not list(tmp_path.glob('.solide-*'))
+
+
+def test_review_match_visible_in_overview_and_variant_sheet(tmp_path):
+    session,(v,)=make_session(Variant(gene='TP53',coding='c.606del',selected=True))
+    item=result(v,capture(tmp_path),source='COSMIC',accession='COSM123')
+    item['raw']['query_basis']='gene_cdna'
+    v.evidence['COSMIC']=item
+    with load_workbook(export_analysis(session,'analysis-a',tmp_path).report) as book:
+        for sheet in (book['Oversikt'],book.worksheets[1]):
+            assert any('Treff må kontrolleres' in str(cell.value)
+                       and 'COSM123' in str(cell.value) for row in sheet for cell in row)

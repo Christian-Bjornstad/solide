@@ -9,3 +9,13 @@ from solide.evidence import query_record
 def test_supported_cosmic_identifiers_are_not_lost_before_browser_search(value,expected):
     v=Variant(gene='BRAF',assembly='GRCh37',variant_id=value)
     assert query_record(v,'COSMIC').cosmic_id==expected
+
+
+def test_cosmic_retains_cdna_without_transcript_only_with_genomic_context():
+    from solide._vendor.archer.services.cosmic_syntax import gene_cdna_query
+    v=Variant(gene='TP53',assembly='GRCh37',coding='c.606del',
+              locus='chr17:100',ref='AG',alt='A')
+    assert gene_cdna_query(query_record(v,'COSMIC'))=='TP53:c.606del'
+    v.locus=''
+    with pytest.raises(ValueError):
+        query_record(v,'COSMIC')

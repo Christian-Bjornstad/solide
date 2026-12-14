@@ -218,3 +218,19 @@ def test_identity_edit_preserves_selected_variant_when_sort_order_changes(tmp_pa
     assert window.session.variants[window.proxy.mapToSource(index).row()] is first
     assert window.proxy.data(window.proxy.index(index.row(),2))=='AKT1'
     window.dirty=False;window.close()
+
+
+def test_selection_cell_toggles_once_on_indicator_and_far_edge():
+    from PyQt6.QtCore import QPoint, Qt
+    from PyQt6.QtTest import QTest
+    app=QApplication.instance() or QApplication([])
+    window=MainWindow()
+    v=Variant(patient='DEMO',gene='TP53',selected=False)
+    window.session=Session(variants=[v])
+    window.refresh()
+    table=window.variant_table
+    rect=table.visualRect(window.proxy.index(0,0))
+    for x,expected in [(rect.right()-3,True),(rect.left()+10,False)]:
+        QTest.mouseClick(table.viewport(),Qt.MouseButton.LeftButton,pos=QPoint(x,rect.center().y()))
+        assert v.selected is expected
+    window.deleteLater()
