@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw, ImageFont, PngImagePlugin
 
 from solide._vendor.archer.core.models import DatabaseEvidence, VariantRecord
 from solide._vendor.archer.services.source_panel_capture import capture_source_panel, CLINVAR_PANEL_JS, ONCOKB_PANEL_JS
-from solide._vendor.archer.services.cosmic_syntax import gene_cdna_query,syntax_candidates,syntax_page_identity
+from solide._vendor.archer.services.cosmic_syntax import original_alias,syntax_fields,gene_cdna_query,syntax_candidates,syntax_page_identity
 from solide._vendor.archer.services.genomic_notation import format_mtbp_grch37, normalize_vcf_change
 from solide._vendor.archer.services.mtbp_report_dom import MTBP_TABLE_ROWS_JS
 from solide._vendor.archer.services.capture_layout import expanded_capture_layout
@@ -839,8 +839,9 @@ class BrowserReviewService:
         query = gene_cdna_query(variant)
         if last_result is not None and query:
             result = self._lookup_cosmic_syntax(page, replace(variant, cosmic_id=""), artifact_directory)
-            result.raw["query_attempts"] = attempts + [query]
-            result.raw["query_attempt_results"] = attempt_results + [{"query": query, "status": result.status}]
+            result.raw["query_attempts"] = attempts + result.raw.get("query_attempts", [query])
+            result.raw["query_attempt_results"] = attempt_results + result.raw.get(
+                "query_attempt_results", [{"query": query, "status": result.status}])
             return result
         if last_result is not None:
             return last_result
@@ -853,40 +854,65 @@ class BrowserReviewService:
 
 
     def _lookup_cosmic_syntax(self,page,variant,artifact_directory):
+        alias=original_alias(variant)
+        expected=replace(variant,hgvsc=alias) if alias else variant
+        result=self._cosmic_syntax_search(page,variant,expected,artifact_directory)
+        if result.status=='not_found' and alias:
+            self._wait_between_queries(page,'COSMIC',progress=None)
+            first=gene_cdna_query(variant)
+            result=self._cosmic_syntax_search(page,expected,expected,artifact_directory)
+            result.raw.update(query_attempts=[first,gene_cdna_query(expected)],
+                query_attempt_results=[{'query':first,'status':'not_found'},
+                                       {'query':gene_cdna_query(expected),'status':result.status}])
+        return result
+
+    def _cosmic_syntax_search(self,page,variant,expected,artifact_directory):
         query=gene_cdna_query(variant)
         if not query:
             return DatabaseEvidence('COSMIC','invalid_query','COSMIC-ID eller entydig gen/HGVSc mangler.')
         attempts=[query]
         try:
             page.goto(self.query_url('COSMIC',variant),wait_until='domcontentloaded',timeout=self.navigation_timeout_ms)
-            candidates=[]
-            search_complete=False
-            for _ in range(max(1,self.navigation_timeout_ms//500)):
-                self._check_cancelled();self._raise_for_cosmic_terminal_page(page)
+            previous=None
+            stable=0
+            for poll in range(max(1,self.navigation_timeout_ms//500)):
+                self._check_cancelled()
+                if self._login_required('COSMIC',page.url):
+                    raise ProviderLookupError(ProviderFailureKind.LOGIN_REQUIRED,'COSMIC session expired.')
                 rows=page.locator("a[href*='/cosmic/mutation/overview']").evaluate_all("""nodes=>nodes.map(n=>({
                     gene:n.closest('tr')?.querySelector('td')?.innerText||'',syntax:n.innerText,url:n.href}))""")
-                candidates=syntax_candidates(rows,variant)
+                candidates=syntax_candidates(rows,expected)
+                if len(candidates)>1:
+                    break
                 body=page.locator('body').inner_text()
-                search_complete=bool(rows) or bool(re.search(r'did not return any results|\bMutations\s*\(0\)',body,re.I))
-                if search_complete:break
+                # "Legacy Mutations (0)" can precede the actual cDNA table.
+                empty=bool(re.search(r'did not return any results|no results (?:were )?found|^\s*Mutations\s*\(0\)',body,re.I|re.M))
+                loading=bool(re.search(r'^\s*(?:Loading|Processing)(?:\.{3}|…)?\s*$',body,re.I|re.M))
+                snapshot=(rows,empty)
+                stable=stable+1 if snapshot==previous and not loading else 0
+                previous=snapshot
+                if not loading and (rows or empty) and stable >= (2 if candidates else 4):
+                    break
                 page.wait_for_timeout(500)
-            if not search_complete:
+            else:
                 raise ProviderLookupError(ProviderFailureKind.TRANSIENT,'COSMIC-søkeresultatet ble ikke ferdig lastet.')
-            if rows and not any(row.get('gene','').strip() and row.get('syntax','').strip() for row in rows):
+            if rows and not any(gene and change.startswith('c.') for gene,change in map(syntax_fields,rows)):
                 raise ProviderLookupError(ProviderFailureKind.LAYOUT_CHANGED,
                     'COSMIC viste treff, men gen og variantnavn kunne ikke leses. Kontroller kilden.')
+            diagnostics={'syntax_search_version':2,'syntax_rows':len(rows),'syntax_polls':poll+1,
+                         'query_attempts':attempts,'exact_syntax_hits':len(candidates)}
             if len(candidates)!=1:
                 return DatabaseEvidence('COSMIC','ambiguous_result' if candidates else 'not_found',
                     'Flere eksakte COSMIC-syntakstreff; ingen valgt.' if candidates else 'Ingen eksakte treff på gen/HGVSc.',
-                    accession=query,url=page.url,raw={'query_attempts':attempts,'exact_syntax_hits':len(candidates)})
+                    accession=query,url=page.url,raw=diagnostics)
             page.goto(candidates[0],wait_until='domcontentloaded',timeout=self.navigation_timeout_ms)
             self._ensure_cosmic_grch37(page);self._verify_cosmic_grch37(page)
             self._wait_for_cosmic_result(page)
             overview=self._cosmic_section(page,'Overview').inner_text()
-            if not syntax_page_identity(overview,variant):
+            if not syntax_page_identity(overview,expected):
                 return DatabaseEvidence('COSMIC','identity_mismatch',
                     'COSMIC-treffet samsvarer ikke med gen, HGVSc og genomisk posisjon.',accession=query,url=page.url,
-                    raw={'failure_kind':'identity_mismatch','query_attempts':attempts})
+                    raw={**diagnostics,'failure_kind':'identity_mismatch'})
             identifiers=[]
             for label in ('Legacy Identifier','Genomic Mutation ID'):
                 match=re.search(label+r'\s+(COS[MV]\d+)',overview)
@@ -895,7 +921,7 @@ class BrowserReviewService:
                 raise ProviderLookupError(ProviderFailureKind.LAYOUT_CHANGED,'COSMIC-treffet mangler en lesbar variant-ID.')
             result=self._capture_cosmic_result(replace(variant,cosmic_id=identifiers[0]),page,artifact_directory)
             result.accession=', '.join(identifiers)
-            result.raw.update(query_attempts=attempts,query_basis='gene_cdna',matched_identifiers=identifiers,
+            result.raw.update(**diagnostics,query_basis='gene_cdna',matched_identifiers=identifiers,
                               source_match={'gene_cdna':query,'genomic_span_checked':True})
             return result
         except ProviderLookupError as exc:
@@ -4659,12 +4685,19 @@ def parse_franklin_page(
         flags=re.IGNORECASE | re.MULTILINE,
     )
     if len({value.casefold() for value in classifications}) != 1:
+        if classifications:
+            issue = "conflicting labels"
+        elif FRANKLIN_ONCOGENIC_HEADING.casefold() in body_text.casefold():
+            issue = "heading present but no recognized label"
+        else:
+            issue = "heading missing"
         return DatabaseEvidence(
-            "Franklin", "error", f"Franklin oncogenic classification could not be read for {query}.",
+            "Franklin", "error", f"Franklin oncogenic classification could not be read for {query} ({issue}).",
             accession=query, url=url,
             raw={
                 "identity_verification": verification_raw,
                 "failure_stage": "oncogenic_classification",
+                "classification_issue": issue,
                 "failure_kind": ProviderFailureKind.TRANSIENT.value,
             },
         )

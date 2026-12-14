@@ -80,7 +80,7 @@ def valid_capture(path):
     except OSError:return False
 
 
-COSMIC_RECHECK = 'Nytt COSMIC-søk kreves – tidligere søk brukte bare ID. Søk på gen og cDNA gjenstår.'
+COSMIC_RECHECK = 'Nytt COSMIC-søk kreves – kontroller tidligere nulltreff med oppdatert gen- og cDNA-søk.'
 
 
 def cosmic_attempt_summary(evidence):
@@ -91,18 +91,23 @@ def cosmic_attempt_summary(evidence):
         return ''
     ids = sum(bool(re.fullmatch(r'COS[MV]\d+', str(q), re.I)) for q in attempts)
     parts = [f'ID × {ids}'] if ids else []
-    if any(':c.' in str(q) for q in attempts):
-        parts.append('gen + cDNA')
+    count = sum(':c.' in str(q) for q in attempts)
+    if count:
+        parts.append('gen + cDNA' if count == 1 else f'gen + cDNA × {count}')
+    if type(raw.get('syntax_rows')) is int:
+        parts.append(f"rader: {raw['syntax_rows']}")
     hits = raw.get('exact_syntax_hits')
     if type(hits) is int:
         parts.append(f'eksakte treff: {hits}')
     return ' → '.join(parts)
 
 
-def _cosmic_id_only_miss(v, raw):
+def _cosmic_legacy_miss(v, raw):
     attempts = raw.get('query_attempts')
-    if not isinstance(attempts, list) or not attempts or not all(
-            re.fullmatch(r'COS[MV]\d+', str(q), re.I) for q in attempts):
+    if raw.get('syntax_search_version') == 2 or not isinstance(attempts, list) or not attempts:
+        return False
+    id_only = all(re.fullmatch(r'COS[MV]\d+', str(q), re.I) for q in attempts)
+    if not id_only and raw.get('exact_syntax_hits') != 0:
         return False
     try:
         record = query_record(v, 'COSMIC')
@@ -136,7 +141,7 @@ def assess_evidence(v, evidence, session):
             'token_required':'Access required','rate_limited':'Rate limited','quota_exhausted':'Quota reached',
             'invalid_query':'Review query','unsupported_query':'Review query','layout_changed':'Layout changed',
             'ambiguous':'Ambiguous match','submission_unknown':'Submission uncertain','deferred':'Deferred'}.get(status,'Failed'),evidence.get('summary','Search did not complete.'),True)
-    if status=='not_found' and evidence.get('database')=='COSMIC' and _cosmic_id_only_miss(v,raw):
+    if status=='not_found' and evidence.get('database')=='COSMIC' and _cosmic_legacy_miss(v,raw):
         return EvidenceAssessment('Recheck required',COSMIC_RECHECK,True)
     if status=='not_found':return EvidenceAssessment('No match','Search completed without a matching record.')
     if status=='not_applicable':return EvidenceAssessment('Not applicable',evidence.get('summary',''))
@@ -266,7 +271,14 @@ def query_record(v: Variant, source: str = '') -> VariantRecord:
         locus=f'{chrom}:{pos}'
     # No local filenames, sample IDs, raw worksheet fields or comments sent downstream.
     pseudonym = 'S' + hashlib.sha256(v.patient.encode()).hexdigest()[:16]
-    return VariantRecord(source_file=Path('variant.tsv'), source_row=0, sample=pseudonym,
+    raw={}
+    if source=='COSMIC' and v.corrected_hgvs and v.nomenclature_verified:
+        original=v.coding.rsplit(':',1)[-1].strip()
+        transcript=v.coding.split(':',1)[0] if ':' in v.coding else v.transcript
+        if (transcript and hgvsc.startswith(transcript+':')
+                and re.fullmatch(r'c\.\d+(?:_\d+)?(?:del|dup)[ACGT]+',original)):
+            raw['original_cdna']=original
+    return VariantRecord(raw=raw,source_file=Path('variant.tsv'), source_row=0, sample=pseudonym,
         symbol=v.gene, hgvsc=hgvsc, hgvsp=confirmed_protein(v) if v.corrected_hgvs else v.protein,
         transcript=hgvsc.split(':')[0] if hgvsc.startswith('NM_') else v.transcript,
         genomic_location=locus, ref_allele=ref, alt_allele=alt,

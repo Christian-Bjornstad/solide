@@ -106,3 +106,5 @@ def test_franklin_requires_an_unambiguous_oncogenic_label(classification_text):
     assert result.status == "error"
     assert not result.clinical_significance
     assert result.raw["failure_stage"] == "oncogenic_classification"
+    expected = {0: "heading missing", 1: "heading present but no recognized label", 2: "conflicting labels"}
+    assert result.raw["classification_issue"] == expected[classification_text.count("Oncogenic Classification")]

@@ -1,8 +1,12 @@
 # Changelog
 
-## 0.8.12rc2 — 14 December 2026
+## 0.8.12rc3 — 14 December 2026
 
-- Recheck saved ID-only COSMIC misses with usable genomic and cDNA data.
+- Distinguish missing, unreadable and conflicting Franklin labels in activity logs.
+- Wait for stable COSMIC results and distinguish empty legacy ID tabs from
+  mutation searches. Retry equivalent original deletion or duplication syntax
+  after a miss when the reviewed transcript and cDNA interval are unchanged.
+- Recheck saved ID-only and early cDNA COSMIC misses with usable genomic and cDNA data.
   Show lookup steps in tooltips and logs. Filter review matches and misses separately.
 - Reject conflicting explicit deletion sequences and flag unreadable COSMIC result rows.
 - Retry COSMIC by gene and cDNA after clean identifier misses. Retain cDNA

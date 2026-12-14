@@ -21,7 +21,7 @@ def test_cosmic_retains_cdna_without_transcript_only_with_genomic_context():
         query_record(v,'COSMIC')
 
 
-def test_only_old_id_misses_with_usable_genomic_context_are_requeued():
+def test_old_cosmic_misses_with_usable_genomic_context_are_requeued():
     from solide.evidence import assess_evidence,build_search_plan,cosmic_attempt_summary
     from solide.models import Session
     from solide.reporting import _vpm_compact
@@ -36,6 +36,8 @@ def test_only_old_id_misses_with_usable_genomic_context_are_requeued():
     assert 'Nytt COSMIC-søk' in _vpm_compact(v,'COSMIC',session)
     item['raw'].update(query_attempts=['COSM123','TP53:c.606del'],exact_syntax_hits=0)
     assert cosmic_attempt_summary(item)=='ID × 1 → gen + cDNA → eksakte treff: 0'
+    assert assess_evidence(v,item,session).label=='Recheck required'
+    item['raw']['syntax_search_version']=2
     assert assess_evidence(v,item,session).label=='No match'
     assert not build_search_plan(session,['COSMIC'])
     item['raw']={'query_attempts':['COSM123']}

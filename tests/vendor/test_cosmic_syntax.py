@@ -92,9 +92,57 @@ def test_explicit_deletion_bases_must_not_conflict():
 def test_unreadable_cosmic_rows_are_not_negative_evidence(tmp_path,monkeypatch):
     from types import SimpleNamespace
     from solide._vendor.archer.services.browser_review import BrowserReviewService
-    page=SimpleNamespace(url='https://cancer.sanger.ac.uk/cosmic/search',
+    page=SimpleNamespace(url='https://cancer.sanger.ac.uk/cosmic/search',wait_for_timeout=lambda _:None,
         goto=lambda *a,**kw:None,locator=lambda _:SimpleNamespace(
             evaluate_all=lambda _:[{'gene':'','syntax':''}],inner_text=lambda:'Search results'))
     service=BrowserReviewService(profile_root=tmp_path)
     monkeypatch.setattr(service,'_raise_for_cosmic_terminal_page',lambda _:None)
     assert service._lookup_cosmic_syntax(page,record(),tmp_path).status=='layout_changed'
+
+
+def test_delayed_syntax_rows_and_original_deletion_retry(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    from solide._vendor.archer.services.browser_review import BrowserReviewService
+    from solide._vendor.archer.core.models import DatabaseEvidence
+    from solide.evidence import query_record
+    from solide.models import Variant
+    v=Variant(gene='TP53',coding='c.606delT',transcript='NM_000546.6',assembly='GRCh37',
+              corrected_hgvs='NM_000546.6:c.606del',nomenclature_verified=True,controlled_genomic='chr17-100-CA-C')
+    record=query_record(v,'COSMIC')
+    service=BrowserReviewService(profile_root=tmp_path)
+    url='https://cancer.sanger.ac.uk/cosmic/mutation/overview?id=123'
+    visits=[]
+    waits=[]
+    def rows(_):
+        if len(visits)==1 or len(waits)<6:return []
+        return [{'gene':'TP53','syntax':'c.606delT','url':url}]
+    page=SimpleNamespace(url='https://cancer.sanger.ac.uk/cosmic/search',
+        goto=lambda u,**kw:visits.append(u),wait_for_timeout=waits.append,
+        locator=lambda _:SimpleNamespace(evaluate_all=rows,inner_text=lambda:'Legacy Mutations (0)\nMutations (0)'))
+    for name in ('_wait_between_queries','_ensure_cosmic_grch37','_verify_cosmic_grch37','_wait_for_cosmic_result'):
+        monkeypatch.setattr(service,name,lambda *a,**kw:None)
+    overview='Gene name TP53 CDS mutation c.606delT Genomic coordinates GRCh37, 17:101..101 Legacy Identifier COSM123'
+    monkeypatch.setattr(service,'_cosmic_section',lambda *_:SimpleNamespace(inner_text=lambda:overview))
+    monkeypatch.setattr(service,'_capture_cosmic_result',lambda *_:DatabaseEvidence('COSMIC','found'))
+    result=service._lookup_cosmic_syntax(page,record,tmp_path)
+    assert result.status=='found' and result.raw['query_basis']=='gene_cdna'
+    assert result.raw['query_attempts']==['TP53:c.606del','TP53:c.606delT']
+    assert visits[0].endswith('TP53%3Ac.606del') and visits[1].endswith('TP53%3Ac.606delT')
+    assert visits[2:]==[url] and result.raw['syntax_polls']>=5
+
+
+def test_legacy_zero_alone_does_not_prove_cdna_miss(tmp_path):
+    from types import SimpleNamespace
+    from solide._vendor.archer.services.browser_review import BrowserReviewService
+    page=SimpleNamespace(url='https://cancer.sanger.ac.uk/cosmic/search',wait_for_timeout=lambda _:None,
+        goto=lambda *a,**kw:None,locator=lambda _:SimpleNamespace(
+            evaluate_all=lambda _:[],inner_text=lambda:'Legacy Mutations (0)'))
+    service=BrowserReviewService(profile_root=tmp_path)
+    assert service._lookup_cosmic_syntax(page,record(),tmp_path).status=='transient'
+
+
+def test_gene_prefixed_link_must_agree_with_the_row_gene():
+    url='https://cancer.sanger.ac.uk/cosmic/mutation/overview?id=123'
+    row={'gene':'BRAF','syntax':'BRAF:c.1799T>A','url':url}
+    assert syntax_candidates([row],record())==[url]
+    assert not syntax_candidates([{**row,'syntax':'OTHER:c.1799T>A'}],record())

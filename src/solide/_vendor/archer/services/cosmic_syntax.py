@@ -28,14 +28,32 @@ def gene_cdna_query(variant):
     return ''
 
 
+def original_alias(variant):
+    original=variant.raw.get('original_cdna','')
+    change=variant.hgvsc.rsplit(':',1)[-1]
+    if original and original!=change and _syntax_key(original)==change:
+        return original
+    return ''
+
+
+def syntax_fields(row):
+    gene=row.get('gene','').strip()
+    change=row.get('syntax','').strip()
+    if ':' in change:
+        prefix,change=change.rsplit(':',1)
+        if not gene or prefix.casefold()!=gene.casefold():
+            return '', ''
+    return gene,change
+
+
 def syntax_candidates(rows,variant):
     query=gene_cdna_query(variant)
     if not query:return []
     gene,change=query.split(':',1);candidates=[]
     for row in rows:
         url=row.get('url','');address=urlsplit(url)
-        if (row.get('gene','').strip().casefold()!=gene.casefold()
-                or not _same_syntax(row.get('syntax',''),change)):continue
+        row_gene,row_change=syntax_fields(row)
+        if row_gene.casefold()!=gene.casefold() or not _same_syntax(row_change,change):continue
         if (address.scheme!='https' or address.hostname!='cancer.sanger.ac.uk'
                 or address.path!='/cosmic/mutation/overview'
                 or not re.fullmatch(r'\d+',parse_qs(address.query).get('id',[''])[0])):continue
