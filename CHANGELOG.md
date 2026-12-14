@@ -1,7 +1,10 @@
 # Changelog
 
-## 0.8.12rc1 — 14 December 2026
+## 0.8.12rc2 — 14 December 2026
 
+- Recheck saved ID-only COSMIC misses with usable genomic and cDNA data.
+  Show lookup steps in tooltips and logs. Filter review matches and misses separately.
+- Reject conflicting explicit deletion sequences and flag unreadable COSMIC result rows.
 - Retry COSMIC by gene and cDNA after clean identifier misses. Retain cDNA
   for transcript-free records with genomic context. Review these matches manually.
 - Toggle individual variants anywhere in the selection cell.

@@ -7,7 +7,7 @@ import time
 import tempfile
 import uuid
 from PyQt6.QtCore import Qt, QThread, pyqtSignal, QUrl, QSize, QByteArray, QTimer
-from PyQt6.QtGui import QStandardItemModel, QStandardItem, QDesktopServices, QFontDatabase, QIcon, QPixmap, QPainter,QFont
+from PyQt6.QtGui import QColor, QStandardItemModel, QStandardItem, QDesktopServices, QFontDatabase, QIcon, QPixmap, QPainter,QFont
 from PyQt6.QtSvg import QSvgRenderer
 from PyQt6.QtWidgets import (QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QLabel,
     QPushButton, QListWidget, QStackedWidget, QFileDialog, QMessageBox, QLineEdit,
@@ -29,7 +29,7 @@ from .manual_variant_dialog import ManualVariantDialog
 from .manual_variants import add_manual_variant
 from .reporting import export_analysis, STATUS
 from .evidence import SOURCES, QueueControl, run_queue, evidence_is_current
-from .evidence import build_search_plan, assess_evidence, source_applies, evidence_summary_text, legacy_franklin_classification
+from .evidence import cosmic_attempt_summary, build_search_plan, assess_evidence, source_applies, evidence_summary_text, legacy_franklin_classification
 from .assessment import AssessmentDialog,save_assessment
 from .appearance import light_palette,text_pixels
 from .ui_settings import read_ui_settings
@@ -495,7 +495,7 @@ class MainWindow(QMainWindow):
         self.tissue.currentTextChanged.connect(self.update_sources_summary)
         row=QHBoxLayout();self.run_btn=self.button('Run searches',self.start_queue,True);row.addWidget(self.run_btn)
         self.run_btn.setText('Søk i valgte databaser')
-        self.run_btn.setToolTip('Run new, incomplete or outdated searches. Completed matches and no-match results are preserved.')
+        self.run_btn.setToolTip('Run new, incomplete or outdated searches. Completed results are preserved unless marked Recheck required.')
         self.pause_btn=self.button('Pause',self.pause_queue);self.pause_btn.setEnabled(False);row.addWidget(self.pause_btn)
         self.stop_btn=self.button('Stop',self.stop_queue);self.stop_btn.setEnabled(False);row.addWidget(self.stop_btn)
         self.retry_btn=self.button('Retry failed',lambda:self.start_queue('failed'));row.addWidget(self.retry_btn)
@@ -513,7 +513,7 @@ class MainWindow(QMainWindow):
         explanation.setWordWrap(True)
         layout.addWidget(explanation)
         layout.addWidget(self.selection_summary);self.selection_summary.show()
-        self.result_filter=QComboBox();self.result_filter.addItems(['All results','Needs attention','Matches','Pending'])
+        self.result_filter=QComboBox();self.result_filter.addItems(['All results','Needs attention','Matches','Pending','Review match','No match','Recheck required'])
         self.result_filter.currentIndexChanged.connect(self.refresh_evidence)
         filter_row=QHBoxLayout();filter_row.addWidget(self.result_filter);filter_row.addStretch()
         filter_row.addWidget(self.button('Open source',self.open_selected_source))
@@ -1010,11 +1010,17 @@ class MainWindow(QMainWindow):
                 mode=self.result_filter.currentText()
                 if mode=='Needs attention' and not attention:continue
                 if mode=='Matches' and state not in {'Verified match','Review match'}:continue
-                if mode=='Pending' and state!='Pending':continue
+                if mode in {'Pending','Review match','No match','Recheck required'} and state!=mode:continue
                 variant=f'{v.gene} {v.corrected_hgvs or v.coding or v.protein}'.strip()
                 row=[QStandardItem(str(x)) for x in [v.patient,variant,source,state,
                     oslo_text(e.get('captured_at','')),evidence_summary_text(e) or assessment.reason]]
-                for item in row:item.setToolTip(assessment.reason)
+                attempts=cosmic_attempt_summary(e) if source=='COSMIC' else ''
+                tooltip='\n'.join(filter(None,[assessment.reason,attempts]))
+                for item in row:item.setToolTip(tooltip)
+                if state=='Recheck required':row[5].setText(assessment.reason)
+                if state=='Review match':
+                    row[3].setBackground(QColor('#FFF1CA'))
+                    row[3].setForeground(QColor('#604000'))
                 row[0].setData(e.get('url',''),Qt.ItemDataRole.UserRole)
                 row[0].setData((v.id,source),Qt.ItemDataRole.UserRole+1)
                 self.evidence_model.appendRow(row)
@@ -1311,6 +1317,9 @@ class MainWindow(QMainWindow):
                 detail=' | '+str(evidence_summary_text(e) or assessment.reason).replace('\n',' ')[:800]
                 failure=e.get('raw',{}).get('failure') or v.raw.get('_annotation_resolution',{}).get('failure')
                 if failure:detail+=' | '+str(failure.get('type',''))
+            if source=='COSMIC':
+                attempts=cosmic_attempt_summary(e)
+                if attempts:detail+=' | '+attempts
             self.record_activity(f'{source} · {v.gene}: {assessment.label}'+detail)
         if source=='Mutalyzer' and self.current_variant is v:
             row=next((i for i,item in enumerate(self.variant_model.variants) if item is v),None)

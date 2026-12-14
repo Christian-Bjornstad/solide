@@ -19,3 +19,26 @@ def test_cosmic_retains_cdna_without_transcript_only_with_genomic_context():
     v.locus=''
     with pytest.raises(ValueError):
         query_record(v,'COSMIC')
+
+
+def test_only_old_id_misses_with_usable_genomic_context_are_requeued():
+    from solide.evidence import assess_evidence,build_search_plan,cosmic_attempt_summary
+    from solide.models import Session
+    from solide.reporting import _vpm_compact
+    v=Variant(gene='TP53',assembly='GRCh37',coding='c.606del',selected=True,
+              variant_id='COSM123',locus='chr17:100',ref='AG',alt='A')
+    session=Session(variants=[v])
+    item={'database':'COSMIC','status':'not_found','fingerprint':v.fingerprint('Other'),
+          'raw':{'query_attempts':['COSM123']}}
+    v.evidence['COSMIC']=item
+    assert assess_evidence(v,item,session).label=='Recheck required'
+    assert build_search_plan(session,['COSMIC'])=={(v.id,'COSMIC')}
+    assert 'Nytt COSMIC-søk' in _vpm_compact(v,'COSMIC',session)
+    item['raw'].update(query_attempts=['COSM123','TP53:c.606del'],exact_syntax_hits=0)
+    assert cosmic_attempt_summary(item)=='ID × 1 → gen + cDNA → eksakte treff: 0'
+    assert assess_evidence(v,item,session).label=='No match'
+    assert not build_search_plan(session,['COSMIC'])
+    item['raw']={'query_attempts':['COSM123']}
+    v.locus=''
+    item['fingerprint']=v.fingerprint('Other')
+    assert not build_search_plan(session,['COSMIC'])

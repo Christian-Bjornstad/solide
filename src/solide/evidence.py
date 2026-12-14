@@ -27,6 +27,7 @@ from ._vendor.archer.core.models import VariantRecord,DatabaseEvidence
 from ._vendor.archer.services.browser_review import BrowserReviewService, BrowserReviewCancelled,_cosmic_identifiers
 from ._vendor.archer.services.evidence_audit import audit_digest,mtbp_legacy_matching_issue
 from ._vendor.archer.services.capture_validation import validate_capture
+from ._vendor.archer.services.cosmic_syntax import gene_cdna_query
 
 SOURCES = ('ClinVar', 'Franklin', 'COSMIC', 'OncoKB', 'MTBP', 'Mutalyzer', 'SpliceAI', 'BRCA Exchange')
 COMPLETE = {'found', 'not_found', 'not_applicable', 'verified'}
@@ -79,6 +80,37 @@ def valid_capture(path):
     except OSError:return False
 
 
+COSMIC_RECHECK = 'Nytt COSMIC-søk kreves – tidligere søk brukte bare ID. Søk på gen og cDNA gjenstår.'
+
+
+def cosmic_attempt_summary(evidence):
+    """Describe the lookup path without copying identifiers or page text into logs."""
+    raw = evidence.get('raw') or {}
+    attempts = raw.get('query_attempts')
+    if not isinstance(attempts, list):
+        return ''
+    ids = sum(bool(re.fullmatch(r'COS[MV]\d+', str(q), re.I)) for q in attempts)
+    parts = [f'ID × {ids}'] if ids else []
+    if any(':c.' in str(q) for q in attempts):
+        parts.append('gen + cDNA')
+    hits = raw.get('exact_syntax_hits')
+    if type(hits) is int:
+        parts.append(f'eksakte treff: {hits}')
+    return ' → '.join(parts)
+
+
+def _cosmic_id_only_miss(v, raw):
+    attempts = raw.get('query_attempts')
+    if not isinstance(attempts, list) or not attempts or not all(
+            re.fullmatch(r'COS[MV]\d+', str(q), re.I) for q in attempts):
+        return False
+    try:
+        record = query_record(v, 'COSMIC')
+    except ValueError:
+        return False
+    return bool(gene_cdna_query(record) and record.genomic_location and record.ref_allele and record.alt_allele)
+
+
 def assess_evidence(v, evidence, session):
     if not evidence:
         return EvidenceAssessment('Pending','No search has been run.')
@@ -104,6 +136,8 @@ def assess_evidence(v, evidence, session):
             'token_required':'Access required','rate_limited':'Rate limited','quota_exhausted':'Quota reached',
             'invalid_query':'Review query','unsupported_query':'Review query','layout_changed':'Layout changed',
             'ambiguous':'Ambiguous match','submission_unknown':'Submission uncertain','deferred':'Deferred'}.get(status,'Failed'),evidence.get('summary','Search did not complete.'),True)
+    if status=='not_found' and evidence.get('database')=='COSMIC' and _cosmic_id_only_miss(v,raw):
+        return EvidenceAssessment('Recheck required',COSMIC_RECHECK,True)
     if status=='not_found':return EvidenceAssessment('No match','Search completed without a matching record.')
     if status=='not_applicable':return EvidenceAssessment('Not applicable',evidence.get('summary',''))
     if evidence.get('database')=='Mutalyzer' and status=='verified':

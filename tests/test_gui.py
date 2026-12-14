@@ -234,3 +234,19 @@ def test_selection_cell_toggles_once_on_indicator_and_far_edge():
         QTest.mouseClick(table.viewport(),Qt.MouseButton.LeftButton,pos=QPoint(x,rect.center().y()))
         assert v.selected is expected
     window.deleteLater()
+
+
+def test_cosmic_no_match_filter_shows_lookup_path():
+    app=QApplication.instance() or QApplication([])
+    window=MainWindow()
+    v=Variant(patient='DEMO',gene='TP53',selected=True)
+    v.evidence['COSMIC']={'database':'COSMIC','status':'not_found','fingerprint':v.fingerprint('Other'),
+                          'raw':{'query_attempts':['COSM123','TP53:c.606del'],'exact_syntax_hits':0}}
+    window.session=Session(variants=[v])
+    window.refresh()
+    window.result_filter.setCurrentText('No match')
+    assert window.evidence_model.rowCount()==1
+    assert 'ID × 1 → gen + cDNA' in window.evidence_model.item(0,3).toolTip()
+    window.result_filter.setCurrentText('Review match')
+    assert not window.evidence_model.rowCount()
+    window.close()

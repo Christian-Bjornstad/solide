@@ -872,6 +872,9 @@ class BrowserReviewService:
                 page.wait_for_timeout(500)
             if not search_complete:
                 raise ProviderLookupError(ProviderFailureKind.TRANSIENT,'COSMIC-søkeresultatet ble ikke ferdig lastet.')
+            if rows and not any(row.get('gene','').strip() and row.get('syntax','').strip() for row in rows):
+                raise ProviderLookupError(ProviderFailureKind.LAYOUT_CHANGED,
+                    'COSMIC viste treff, men gen og variantnavn kunne ikke leses. Kontroller kilden.')
             if len(candidates)!=1:
                 return DatabaseEvidence('COSMIC','ambiguous_result' if candidates else 'not_found',
                     'Flere eksakte COSMIC-syntakstreff; ingen valgt.' if candidates else 'Ingen eksakte treff på gen/HGVSc.',

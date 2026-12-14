@@ -13,6 +13,13 @@ def _syntax_key(value):
     return value
 
 
+def _same_syntax(left, right):
+    """Allow an omitted sequence, never two different explicit sequences."""
+    left, right = left.strip(), right.strip()
+    key = _syntax_key(left)
+    return key == _syntax_key(right) and (left == right or left == key or right == key)
+
+
 def gene_cdna_query(variant):
     change=variant.hgvsc.rsplit(':',1)[-1].strip()
     if (re.fullmatch(r'[A-Za-z][A-Za-z0-9-]*',variant.symbol)
@@ -28,7 +35,7 @@ def syntax_candidates(rows,variant):
     for row in rows:
         url=row.get('url','');address=urlsplit(url)
         if (row.get('gene','').strip().casefold()!=gene.casefold()
-                or _syntax_key(row.get('syntax',''))!=_syntax_key(change)):continue
+                or not _same_syntax(row.get('syntax',''),change)):continue
         if (address.scheme!='https' or address.hostname!='cancer.sanger.ac.uk'
                 or address.path!='/cosmic/mutation/overview'
                 or not re.fullmatch(r'\d+',parse_qs(address.query).get('id',[''])[0])):continue
@@ -47,5 +54,5 @@ def syntax_page_identity(body,variant):
     coding=re.search(r'\bCDS mutation\s+(c\.\S+)',body)
     locus=re.search(r'\bGenomic coordinates\s+GRCh37,\s*(?:chr)?([0-9XYM]+):(\d+)\.\.(\d+)\b',body)
     return bool(query and event and gene and coding and locus and gene[1].casefold()==variant.symbol.casefold()
-        and _syntax_key(coding[1])==_syntax_key(query.split(':',1)[1]) and locus[1]==event.chromosome
+        and _same_syntax(coding[1],query.split(':',1)[1]) and locus[1]==event.chromosome
         and int(locus[2])==event.start and int(locus[3])==event.end)

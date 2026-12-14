@@ -1,6 +1,6 @@
 """Short Norwegian operational results, separate from unchanged source assertions."""
 
-from .evidence import FRANKLIN_RECHECK,legacy_franklin_classification
+from .evidence import COSMIC_RECHECK,FRANKLIN_RECHECK,legacy_franklin_classification
 
 
 STATUS_MESSAGES = {
@@ -56,6 +56,7 @@ def result_issue(item,assessment):
     if assessment=='Identity mismatch':return STATUS_MESSAGES['identity_mismatch']
     if assessment=='Missing capture':return 'Bilde mangler'
     if assessment=='Recheck required':
+        if item.get('database')=='COSMIC' and status=='not_found':return COSMIC_RECHECK
         if legacy_franklin_classification(item):return FRANKLIN_RECHECK
         return 'Nytt søk kreves – variantgrunnlaget må avklares'
     if raw.get('failure_stage')=='oncogenic_classification':
